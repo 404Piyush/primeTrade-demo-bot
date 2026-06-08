@@ -204,6 +204,43 @@ class TestSecretScrubbing:
         assert scrub(text) == text
 
 
+# ── get_order (post-placement status refresh) ───────────────────────────────
+
+class TestGetOrder:
+    def test_returns_normalized_response(self, client: BinanceFuturesClient) -> None:
+        client._client.futures_get_order.return_value = {
+            "orderId": 1, "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET",
+            "status": "FILLED", "executedQty": "0.001", "avgPrice": "67500",
+        }
+        result = client.get_order("BTCUSDT", 1)
+        assert result["orderId"] == 1
+        assert result["status"] == "FILLED"
+        assert result["executedQty"] == "0.001"
+        assert result["avgPrice"] == "67500"
+
+    def test_passes_args_to_underlying_client(self, client: BinanceFuturesClient) -> None:
+        client._client.futures_get_order.return_value = {"orderId": 42, "status": "NEW"}
+        client.get_order("ETHUSDT", 42)
+        kwargs = client._client.futures_get_order.call_args.kwargs
+        assert kwargs["symbol"] == "ETHUSDT"
+        assert kwargs["orderId"] == 42
+
+    def test_api_error_translates(self, client: BinanceFuturesClient) -> None:
+        bad_response = MagicMock()
+        bad_response.status_code = 400
+        bad_response.text = "ignored"
+        client._client.futures_get_order.side_effect = BinanceAPIException(
+            bad_response, 400, '{"code": -2013, "msg": "order not found"}',
+        )
+        with pytest.raises(BinanceFuturesError, match="order not found"):
+            client.get_order("BTCUSDT", 999)
+
+    def test_network_error_translates(self, client: BinanceFuturesClient) -> None:
+        client._client.futures_get_order.side_effect = ConnectionError("refused")
+        with pytest.raises(BinanceFuturesNetworkError):
+            client.get_order("BTCUSDT", 1)
+
+
 # ── _normalize and _normalize_algo ───────────────────────────────────────────
 
 class TestNormalizers:

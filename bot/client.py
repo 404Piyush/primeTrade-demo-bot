@@ -100,6 +100,31 @@ class BinanceFuturesClient:
         logger.debug("Testnet server time: %s", server_time)
         return True
 
+    def get_order(self, symbol: str, order_id: int) -> dict:
+        """Fetch the current state of a single order.
+
+        Returns a normalized dict in the same shape as :meth:`place_order`.
+        Used after submission to pick up a fill that the matcher landed
+        after the initial response.
+        """
+        logger.info("ORDER GET  symbol=%s orderId=%s", symbol, order_id)
+        try:
+            raw = self._client.futures_get_order(symbol=symbol, orderId=order_id)
+        except BinanceAPIException as exc:
+            logger.error("ORDER GET rejected: code=%s msg=%s", exc.code, exc.message)
+            raise BinanceFuturesError(f"binance api error [{exc.code}]: {exc.message}") from exc
+        except BinanceRequestException as exc:
+            logger.error("ORDER GET network: %s", exc)
+            raise BinanceFuturesNetworkError(f"binance request error: {exc}") from exc
+        except Exception as exc:
+            logger.error("ORDER GET unexpected: %s", exc, exc_info=True)
+            raise BinanceFuturesNetworkError(f"unexpected error: {exc}") from exc
+
+        logger.info("ORDER GET  orderId=%s status=%s executedQty=%s avgPrice=%s",
+                    raw.get("orderId"), raw.get("status"),
+                    raw.get("executedQty"), raw.get("avgPrice"))
+        return self._normalize(raw)
+
     def place_order(self, params: Mapping[str, Any]) -> dict:
         """Submit an order to the appropriate Binance Futures Testnet endpoint.
 

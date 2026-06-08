@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from collections.abc import Callable, Sequence
 
 from bot.client import (
@@ -226,7 +227,24 @@ def run(argv: Sequence[str] | None = None) -> int:
         return 130
 
     success = _is_success(response)
-    print_response(response, success=success)
+
+    # For regular (non-OCO, non-TWAP) orders, refresh the order status once
+    # after a short wait. The testnet matcher is async, so a MARKET that
+    # fills immediately still returns status=NEW executedQty=0 in the
+    # initial response. A single refresh often catches the fill.
+    if (
+        success
+        and str(response.get("status", "")).upper() == "NEW"
+        and response.get("orderId") is not None
+        and response.get("type") not in ("OCO", "TWAP")
+    ):
+        time.sleep(1.5)
+        try:
+            response = client.get_order(response["symbol"], response["orderId"])
+        except (BinanceFuturesError, BinanceFuturesNetworkError) as exc:
+            logger.warning("Status refresh failed: %s", exc)
+
+    print_response(response, success=_is_success(response))
     if not success:
         return EXIT_API
 
@@ -381,7 +399,7 @@ def interactive() -> int:
         print(cyan("Will run:"))
         print(dim(f"  python cli.py {' '.join(argv)}"))
         print()
-        if not _yes_no("Place this order?", default=False):
+        if not _yes_no("Place this order?", default=True):
             print(yellow("Cancelled."))
             return EXIT_OK
 
