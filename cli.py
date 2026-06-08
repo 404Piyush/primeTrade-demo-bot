@@ -248,8 +248,11 @@ def prompt(
 
     Re-prompts on validation failure. Returns the cleaned (validated) value
     or ``None`` if ``optional`` and the user just hit Enter.
+
+    The default is shown inline as ``(default: X)``. Just press Enter on
+    the prompt to accept it.
     """
-    suffix = f" [{default}]" if default is not None else ""
+    suffix = f" (default: {default})" if default is not None else ""
     while True:
         try:
             raw = input(f"  {question}{suffix}: ").strip()
@@ -276,10 +279,10 @@ def prompt(
 
 def _yes_no(question: str, *, default: bool = False) -> bool:
     """Prompt for a y/n answer. Empty Enter uses the default."""
-    suffix = " [Y/n]" if default else " [y/N]"
+    suffix = "Y/n" if default else "y/N"
     while True:
         try:
-            raw = input(f"  {question}{suffix}: ").strip().lower()
+            raw = input(f"  {question} (default: {suffix}): ").strip().lower()
         except EOFError:
             print()
             raise KeyboardInterrupt from None
@@ -303,10 +306,10 @@ def interactive() -> int:
     print(cyan("Interactive mode. Press Ctrl-C at any prompt to cancel.\n"))
 
     try:
-        symbol = prompt("symbol (e.g. BTCUSDT)", default="BTCUSDT", validator=validate_symbol)
+        symbol = prompt("symbol", default="BTCUSDT", validator=validate_symbol)
         side = prompt("side", default="BUY", validator=validate_side)
         order_type = prompt(
-            "order type",
+            "order type (MARKET / LIMIT / STOP_LIMIT / OCO / TWAP)",
             default="MARKET",
             validator=lambda v: __import__("bot.validators", fromlist=["validate_order_type"]).validate_order_type(v),
         )
