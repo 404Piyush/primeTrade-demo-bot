@@ -97,15 +97,13 @@ python cli.py --symbol BTCUSDT --side BUY  --type TWAP --quantity 0.003 --twap-s
 ### Sample run
 
 ```
-   ____                      _       __        _
-  |  _ \ _ __ ___  _ __   ___| |__   / _|_ __ | |
-  | |_) | '__/ _ \| '_ \ / __| '_ \ | |_| '__|| |
-  |  __/| | | (_) | |_) | (__| | | ||  _| | _ | |
-  |_|   |_|  \___/| .__/ \___|_| |_||_| |_|  |_|
-                  |_|
-        futures testnet  ·  market · limit · stop-limit
+============================================================
+                            p r i m e b o t
+        a CLI for the binance futures testnet (usdt-m)
+        market · limit · stop-limit · oco · twap
+============================================================
 
-──────────────────────────────────────────────────────────
+============================================================
 ORDER REQUEST
   symbol      : BTCUSDT
   side        : BUY

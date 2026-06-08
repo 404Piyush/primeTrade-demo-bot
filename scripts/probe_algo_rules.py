@@ -1,8 +1,12 @@
 """Probe Binance Futures Testnet to figure out the trigger-price rules
 for algo orders. We try a few combinations and report what the testnet
 accepts vs rejects."""
-import os, hmac, hashlib, time, json
+import hashlib
+import hmac
+import os
+import time
 from urllib.parse import urlencode
+
 import requests
 from dotenv import load_dotenv
 

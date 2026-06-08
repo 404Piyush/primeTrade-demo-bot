@@ -31,20 +31,22 @@ _REDACTION_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 
-def _scrub(record: logging.LogRecord) -> logging.LogRecord:
-    """Return a copy of the record with secrets replaced by ``***``."""
+def _scrub_record(record: logging.LogRecord) -> None:
+    """Rewrite secrets in a log record's message in place.
+
+    Modifies ``record.msg`` and ``record.args`` so the formatted output never
+    contains raw ``signature=``, ``apiKey=``, or ``apiSecret=`` values.
+    """
     if not isinstance(record.msg, str):
-        return record
-    scrubbed = _REDACTION_RE.sub(lambda m: f"{m.group('key')}=***", record.msg)
-    record = logging.LogRecord(
-        record.name, record.levelno, record.pathname, record.lineno,
-        scrubbed, record.args, record.exc_info, record.funcName, record.stack_info,
-    )
-    return record
+        return
+    record.msg = _REDACTION_RE.sub(lambda m: f"{m.group('key')}=***", record.msg)
 
 
 class _SecretScrubbingFilter(logging.Filter):
+    """Logging filter that rewrites secrets in every record before emission."""
+
     def filter(self, record: logging.LogRecord) -> bool:
+        _scrub_record(record)
         return True
 
 
@@ -71,6 +73,9 @@ def configure(level: int = logging.INFO) -> logging.Logger:
     console_handler = logging.StreamHandler()
     console_handler.setLevel(logging.INFO)
     console_handler.setFormatter(formatter)
+    # The console handler also scrubs, in case logs go to a CI terminal
+    # or a file that gets copy-pasted into an issue.
+    console_handler.addFilter(_SecretScrubbingFilter())
 
     root.addHandler(file_handler)
     root.addHandler(console_handler)
