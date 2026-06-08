@@ -36,7 +36,7 @@ def _scrub(record: logging.LogRecord) -> logging.LogRecord:
     if not isinstance(record.msg, str):
         return record
     scrubbed = _REDACTION_RE.sub(lambda m: f"{m.group('key')}=***", record.msg)
-    record = logging.makeRecord(
+    record = logging.LogRecord(
         record.name, record.levelno, record.pathname, record.lineno,
         scrubbed, record.args, record.exc_info, record.funcName, record.stack_info,
     )
@@ -44,7 +44,7 @@ def _scrub(record: logging.LogRecord) -> logging.LogRecord:
 
 
 class _SecretScrubbingFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:  # noqa: D401
+    def filter(self, record: logging.LogRecord) -> bool:
         return True
 
 

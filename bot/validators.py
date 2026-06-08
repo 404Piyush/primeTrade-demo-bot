@@ -113,11 +113,10 @@ def validate_order_bundle(
     price_required = ot in ("LIMIT", "STOP_LIMIT")
     stop_required = ot == "STOP_LIMIT"
 
-    if ot == "OCO":
-        if stop_loss_price is None and take_profit_price is None:
-            raise ValidationError(
-                "OCO requires at least one of --take-profit-price or --stop-loss-price"
-            )
+    if ot == "OCO" and stop_loss_price is None and take_profit_price is None:
+        raise ValidationError(
+            "OCO requires at least one of --take-profit-price or --stop-loss-price"
+        )
 
     return {
         "symbol": validate_symbol(symbol),

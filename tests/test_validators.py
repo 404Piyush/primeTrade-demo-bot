@@ -20,7 +20,6 @@ from bot.validators import (
     validate_time_in_force,
 )
 
-
 # ── validate_symbol ──────────────────────────────────────────────────────────
 
 class TestValidateSymbol:

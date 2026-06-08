@@ -80,6 +80,7 @@ def run_cli(args: Sequence[str], *, expected_exit: int, name: str, timeout: int 
         capture_output=True,
         text=True,
         timeout=timeout,
+        check=False,
     )
     combined = proc.stdout + proc.stderr
     exit_ok = proc.returncode == expected_exit
@@ -153,6 +154,7 @@ def main() -> int:
         capture_output=True,
         text=True,
         timeout=30,
+        check=False,
     )
     print(cleanup.stdout.strip())
     if cleanup.returncode != 0:

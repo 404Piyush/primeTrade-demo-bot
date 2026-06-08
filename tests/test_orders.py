@@ -7,20 +7,13 @@ client that records calls.
 
 from __future__ import annotations
 
-import time
 from decimal import Decimal
-from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
 from bot.orders import (
     _round_step,
     place,
-    place_limit_order,
-    place_market_order,
-    place_oco_order,
-    place_stop_limit_order,
     place_twap_order,
 )
 

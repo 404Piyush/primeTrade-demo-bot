@@ -31,6 +31,7 @@ def _run(args: list[str], *, timeout: int = 30) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         timeout=timeout,
+        check=False,
     )
 
 

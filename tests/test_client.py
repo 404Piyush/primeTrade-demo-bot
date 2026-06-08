@@ -7,8 +7,6 @@ order-type routing, and the OCO rollback path.
 
 from __future__ import annotations
 
-import logging
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,8 +17,7 @@ from bot.client import (
     BinanceFuturesError,
     BinanceFuturesNetworkError,
 )
-from bot.logging_config import get_logger
-
+from bot.logging_config import scrub
 
 # ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -193,19 +190,16 @@ class TestOcoPair:
 
 class TestSecretScrubbing:
     def test_scrubs_signature(self) -> None:
-        from bot.logging_config import scrub
         scrubbed = scrub("ORDER REQUEST signature=deadbeef123 symbol=BTCUSDT")
         assert "signature=***" in scrubbed
         assert "deadbeef" not in scrubbed
 
     def test_scrubs_api_key(self) -> None:
-        from bot.logging_config import scrub
         scrubbed = scrub("headers: apiKey=ABCDEFGHIJ1234567890")
         assert "apiKey=***" in scrubbed
         assert "ABCDEFGHIJ" not in scrubbed
 
     def test_leaves_unrelated_text_alone(self) -> None:
-        from bot.logging_config import scrub
         text = "ORDER REQUEST symbol=BTCUSDT price=100000"
         assert scrub(text) == text
 

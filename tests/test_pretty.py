@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from bot.pretty import BANNER, bold, cyan, dim, green, magenta, red, yellow

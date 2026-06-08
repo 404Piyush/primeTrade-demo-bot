@@ -15,12 +15,15 @@ Supported types:
 from __future__ import annotations
 
 import time
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from bot.client import BinanceFuturesClient
 from bot.logging_config import get_logger
 
 logger = get_logger("orders")
+
+QuantityLike = str | int | float | Any  # Decimal/str/float are all accepted
 
 
 def place_market_order(
@@ -28,7 +31,7 @@ def place_market_order(
     *,
     symbol: str,
     side: str,
-    quantity,
+    quantity: QuantityLike,
 ) -> dict:
     """Place a MARKET order on the futures testnet."""
     payload: dict[str, Any] = {
@@ -46,8 +49,8 @@ def place_limit_order(
     *,
     symbol: str,
     side: str,
-    quantity,
-    price,
+    quantity: QuantityLike,
+    price: QuantityLike,
     time_in_force: str = "GTC",
 ) -> dict:
     """Place a LIMIT order on the futures testnet."""
@@ -68,9 +71,9 @@ def place_stop_limit_order(
     *,
     symbol: str,
     side: str,
-    quantity,
-    price,
-    stop_price,
+    quantity: QuantityLike,
+    price: QuantityLike,
+    stop_price: QuantityLike,
     time_in_force: str = "GTC",
 ) -> dict:
     """Place a STOP (a.k.a. stop-limit) order on the futures testnet.
@@ -97,9 +100,9 @@ def place_oco_order(
     *,
     symbol: str,
     side: str,
-    quantity,
-    take_profit_price=None,
-    stop_loss_price=None,
+    quantity: QuantityLike,
+    take_profit_price: QuantityLike | None = None,
+    stop_loss_price: QuantityLike | None = None,
 ) -> dict:
     """Place a paired take-profit / stop-loss (OCO) as two algo orders.
 
@@ -131,7 +134,7 @@ def place_twap_order(
     *,
     symbol: str,
     side: str,
-    quantity,
+    quantity: QuantityLike,
     slices: int = 5,
     interval_seconds: float = 5.0,
 ) -> dict:
@@ -204,7 +207,7 @@ def place(client: BinanceFuturesClient, normalized_order: Mapping[str, Any]) -> 
     returns.
     """
     ot = normalized_order["type"]
-    common = {
+    common: dict[str, Any] = {
         "symbol": normalized_order["symbol"],
         "side": normalized_order["side"],
         "quantity": normalized_order["quantity"],

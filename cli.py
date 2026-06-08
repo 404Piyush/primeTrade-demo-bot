@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Sequence
+from collections.abc import Sequence
 
 from bot.client import (
     BinanceFuturesClient,
@@ -100,7 +100,7 @@ def print_request_summary(order: dict) -> None:
     print(cyan("=" * 60))
 
 
-def _has_value(value) -> bool:
+def _has_value(value: object) -> bool:
     try:
         return value is not None and str(value) not in ("", "0", "0.0", "0.00", "0.000", "0.0000", "0.00000")
     except Exception:
@@ -213,7 +213,7 @@ def run(argv: Sequence[str] | None = None) -> int:
     if not success:
         return EXIT_API
 
-    print(dim(f"log written to logs/bot.log"))
+    print(dim("log written to logs/bot.log"))
     return EXIT_OK
 
 

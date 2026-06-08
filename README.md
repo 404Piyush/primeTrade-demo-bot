@@ -1,5 +1,12 @@
 # primebot
 
+[![CI](https://github.com/404Piyush/primeTrade-demo-bot/actions/workflows/test.yml/badge.svg)](https://github.com/404Piyush/primeTrade-demo-bot/actions/workflows/test.yml)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)](https://www.python.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Coverage](https://img.shields.io/badge/coverage-91%25-brightgreen)](tests/)
+[![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000)](https://docs.astral.sh/ruff/)
+[![Type check: mypy](https://img.shields.io/badge/type%20check-mypy-blue)](https://mypy-lang.org)
+
 A small, honest CLI for placing **MARKET**, **LIMIT**, **STOP_LIMIT**, **OCO**, and **TWAP** orders on the **Binance Futures Testnet** (USDT-M). Built as a take-home submission for the Primetrade.ai Python Developer intern application, then kept around because it was the cleanest CLI in my `~/src` folder.
 
 It does five things on purpose. It does them with structure, validation, and a real log file.
@@ -163,45 +170,88 @@ A redacted copy of a clean five-order smoke run (MARKET, LIMIT, STOP_LIMIT, OCO,
 - **No leverage management.** The bot assumes your testnet account has the default leverage set. Changing leverage is a separate endpoint that's intentionally not exposed here.
 - **Clock skew tolerance.** `--recv-window` defaults to 5000 ms. If you see `-1021` (`INVALID_TIMESTAMP`), run `w32tm /resync` on Windows or `sudo ntpdate` on Linux.
 
-## Project layout
-
-```
-primeTrade-demo-bot/
-├── bot/
-│   ├── __init__.py
-│   ├── client.py          # testnet wrapper, place_order, domain errors
-│   ├── orders.py          # market / limit / stop_limit / dispatcher
-│   ├── validators.py      # symbol, side, type, qty, price, stop, tif
-│   ├── logging_config.py  # rotating file + console + secret scrub
-│   └── pretty.py          # ANSI helper, banner
-├── logs/
-│   ├── .gitkeep
-│   ├── bot.log            # written at runtime (gitignored)
-│   └── sample/            # redacted sample logs (committed)
-├── cli.py                 # argparse entry point
-├── .env.example
-├── .env                   # gitignored, never committed
-├── .gitignore
-├── .editorconfig
-├── LICENSE                # MIT
-├── README.md
-└── requirements.txt
-```
-
 ## Development
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python cli.py --help
 ```
 
-No tests, no linter config, no CI. This is a 60-minute task, not a SaaS product. The code is structured to be testable, not pre-tested.
+## Testing
+
+Two layers, each runnable on its own.
+
+**Unit tests** (no network, ~7s):
+```powershell
+pytest --cov=bot --cov-fail-under=85
+```
+
+Runs 124 tests with mocked HTTP and 91% coverage on `bot/`. Covers every validator, the orders dispatcher, the client error translation, the OCO atomic-rollback path, secret scrubbing, the CLI's `--help`/error paths, and the banner/ANSI helper.
+
+**Live testnet smoke** (talks to `https://testnet.binancefuture.com`, ~30s):
+```powershell
+python scripts/smoke_test.py
+```
+
+5 live placements (MARKET SELL, LIMIT BUY, STOP_LIMIT BUY, OCO TP-only, TWAP 3×1s) + 4 CLI error-path checks + a `cancel_open.py` cleanup. Exits 0 only if every check passes.
+
+**Optional**: opt-in live testnet assertions from the pytest suite itself:
+```powershell
+$env:PRIMEBOT_RUN_LIVE_TESTS=1
+pytest tests/test_cli.py -k Live
+```
+
+**Live trade coverage** — every CI run (push, PR) runs on Python 3.11, 3.12, 3.13:
+- `pytest --cov=bot --cov-fail-under=85`
+- `mypy bot/ cli.py`
+- `ruff check bot/ cli.py tests/`
+
+See `.github/workflows/test.yml` for the full config.
+
+## Project layout
+
+```
+primeTrade-demo-bot/
+├── bot/                          # the package
+│   ├── __init__.py
+│   ├── client.py                 # testnet wrapper, error translation, OCO rollback
+│   ├── orders.py                 # market / limit / stop_limit / oco / twap / dispatcher
+│   ├── validators.py             # input validation
+│   ├── logging_config.py         # rotating log + secret scrubber
+│   └── pretty.py                 # ANSI helper + banner
+├── tests/                        # 124 tests, 91% coverage
+│   ├── conftest.py
+│   ├── test_validators.py
+│   ├── test_orders.py
+│   ├── test_client.py
+│   ├── test_pretty.py
+│   └── test_cli.py
+├── scripts/
+│   ├── smoke_test.py             # live testnet end-to-end verification
+│   ├── cancel_open.py            # cleanup open orders on the testnet
+│   └── probe_algo_rules.py       # testnet trigger-rule probe utility
+├── logs/                         # runtime logs (gitignored)
+│   └── sample/                   # redacted sample log (committed)
+├── .github/workflows/test.yml    # CI
+├── .pre-commit-config.yaml
+├── pyproject.toml                # project metadata + mypy + ruff + pytest
+├── cli.py                        # argparse entry point
+├── requirements.txt
+├── requirements-dev.txt
+├── CHANGELOG.md
+├── LICENSE
+└── README.md
+```
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md). Notable: `v0.3.0` added the test suite and CI; `v0.2.0` added OCO and TWAP; `v0.1.0` was the initial MARKET/LIMIT/STOP_LIMIT release.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 

@@ -9,18 +9,20 @@ from __future__ import annotations
 
 import os
 import sys
+from typing import cast
 
 try:
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    cast("object", sys.stdout).reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+    cast("object", sys.stderr).reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
 except (AttributeError, OSError):
     pass
 
-from colorama import Fore, Style, init as _colorama_init
+from colorama import Fore, Style
+from colorama import init as _colorama_init
 
 _FORCE_COLOR = os.getenv("PRIMEBOT_FORCE_COLOR", "").lower() in ("1", "true", "yes")
 _DISABLE_COLOR = os.getenv("NO_COLOR", "") != "" or not sys.stdout.isatty()
-_ENABLED = _FORCE_COLOR and not _DISABLE_COLOR or (sys.stdout.isatty() and not _DISABLE_COLOR)
+_ENABLED = (_FORCE_COLOR and not _DISABLE_COLOR) or (sys.stdout.isatty() and not _DISABLE_COLOR)
 
 _colorama_init(autoreset=True)
 
