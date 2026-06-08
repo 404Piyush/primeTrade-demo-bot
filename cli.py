@@ -136,6 +136,12 @@ def print_response(response: dict, *, success: bool) -> None:
         print(f"  limitPrice  : {response.get('price')}")
     if _has_value(response.get("stopPrice")):
         print(f"  stopPrice   : {response.get('stopPrice')}")
+    # The testnet matcher is asynchronous: a MARKET or LIMIT that
+    # immediately matches still comes back as status=NEW with
+    # executedQty=0 in the initial response. The order is accepted;
+    # the fill shows up later in logs/bot.log or in the testnet UI.
+    if str(response.get("status", "")).upper() == "NEW" and response.get("executedQty") in (0, "0", "0.0", "0.0000", None):
+        print(dim("  note: testnet matcher is async; check logs/bot.log for fill status"))
     print(cyan("=" * 60))
 
 
@@ -278,11 +284,14 @@ def prompt(
 
 
 def _yes_no(question: str, *, default: bool = False) -> bool:
-    """Prompt for a y/n answer. Empty Enter uses the default."""
-    suffix = "Y/n" if default else "y/N"
+    """Prompt for a yes/no answer. Empty Enter uses the default.
+
+    The default is shown as an explicit word (``yes`` or ``no``) so there's
+    no ambiguity about which option Enter accepts.
+    """
     while True:
         try:
-            raw = input(f"  {question} (default: {suffix}): ").strip().lower()
+            raw = input(f"  {question} (default: {'yes' if default else 'no'}): ").strip().lower()
         except EOFError:
             print()
             raise KeyboardInterrupt from None
@@ -292,7 +301,7 @@ def _yes_no(question: str, *, default: bool = False) -> bool:
             return True
         if raw in ("n", "no"):
             return False
-        print(yellow("    please answer y or n"))
+        print(yellow("    please answer yes or no"))
 
 
 def interactive() -> int:
