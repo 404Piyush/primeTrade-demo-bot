@@ -180,7 +180,7 @@ Two layers, each runnable on its own.
 pytest --cov=bot --cov-fail-under=85
 ```
 
-151 tests with mocked HTTP and 92% coverage on `bot/`. Covers every validator, the orders dispatcher, the client error translation, the OCO atomic-rollback path, secret scrubbing at emit time, the CLI's `--help`/validation/argparse error paths, the interactive-mode prompt helpers, and the banner/ANSI helper.
+155 tests with mocked HTTP and 92% coverage on `bot/`. Covers every validator, the orders dispatcher, the client error translation, the OCO atomic-rollback path, secret scrubbing at emit time, the CLI's `--help`/validation/argparse error paths, the interactive-mode prompt helpers, the `get_order` status refresh, and the banner/ANSI helper.
 
 **Live testnet smoke** (talks to `https://testnet.binancefuture.com`, ~30s):
 
@@ -223,7 +223,7 @@ primeTrade-demo-bot/
 │   ├── logging_config.py               # rotating log + secret scrubber
 │   └── pretty.py                       # ANSI helper + banner
 ├── cli.py                              # interactive + one-shot CLI
-├── tests/                              # 151 tests, 92% coverage
+├── tests/                              # 155 tests, 92% coverage
 │   ├── conftest.py
 │   ├── test_validators.py              # 47 tests, every validator branch
 │   ├── test_orders.py                  # dispatcher + TWAP loop

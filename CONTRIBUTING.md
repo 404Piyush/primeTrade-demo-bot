@@ -55,7 +55,7 @@ The OCO + TWAP pair is the worked example. The shape is:
 
 ## Pull request checklist
 
-- [ ] `make test` passes locally (124 tests, ≥ 85% coverage on `bot/`)
+- [ ] `make test` passes locally (155 tests, ≥ 85% coverage on `bot/`)
 - [ ] `make lint` and `make typecheck` are clean
 - [ ] `CHANGELOG.md` updated
 - [ ] `README.md` run examples still work (`python scripts/smoke_test.py`)

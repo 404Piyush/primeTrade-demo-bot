@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/smoke_test.py` — reproducible end-to-end verification of all 5
   order types against the live Binance Futures Testnet, plus 4 CLI
   error-path checks
-- `tests/` directory with 124 tests and 91% coverage on `bot/`
+- `tests/` directory with 155 tests and 92% coverage on `bot/`
   - `test_validators.py` — every validator and `validate_order_bundle` branch
   - `test_orders.py` — dispatcher and TWAP loop with `time.sleep` patched
   - `test_client.py` — init, ping, order routing, OCO atomic rollback, error

@@ -25,6 +25,8 @@ from bot.logging_config import get_logger
 from bot.orders import place
 from bot.pretty import BANNER, bold, cyan, dim, green, red, yellow
 from bot.validators import (
+import utils.transport
+import utils.session
     ValidationError,
     _validate_twap_interval,
     _validate_twap_slices,
