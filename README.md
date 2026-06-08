@@ -77,6 +77,36 @@ Get testnet keys at <https://testnet.binancefuture.com> (Account → API Managem
 
 ## Running it
 
+The CLI has two modes.
+
+**Interactive mode** — just run `python cli.py` and it walks you through
+each field with sensible defaults, validates input as you type, and
+asks for a final confirmation before placing the order:
+
+```powershell
+python cli.py
+```
+
+```
+============================================================
+                            p r i m e b o t
+        a CLI for the binance futures testnet (usdt-m)
+        market · limit · stop-limit · oco · twap
+============================================================
+
+Interactive mode. Press Ctrl-C at any prompt to cancel.
+
+  symbol (e.g. BTCUSDT) [BTCUSDT]:
+  side [BUY]:
+  order type [MARKET]:
+  quantity [0.001]:
+  ... (extra prompts for LIMIT / STOP_LIMIT / OCO / TWAP)
+  skip pre-flight ping? [y/N]:
+  Place this order? [y/N]:
+```
+
+**One-shot mode** — pass all the flags:
+
 ```powershell
 # MARKET: hit the book, get filled at whatever the market is doing
 python cli.py --symbol BTCUSDT --side BUY  --type MARKET  --quantity 0.001

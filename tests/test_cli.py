@@ -44,10 +44,14 @@ class TestHelp:
         assert "--symbol" in result.stdout
         assert "--type" in result.stdout
 
-    def test_missing_required_exits_two(self) -> None:
+    def test_no_args_enters_interactive_mode(self) -> None:
+        # With no flags, the CLI should drop into interactive mode and
+        # exit cleanly when stdin is closed (EOF on input() raises
+        # KeyboardInterrupt, which we return as 130).
         result = _run([])
-        assert result.returncode == 2  # argparse default
-        assert "required" in (result.stderr + result.stdout).lower()
+        assert "Interactive mode" in result.stdout
+        assert "Cancelled" in result.stdout
+        assert result.returncode == 130  # SIGINT-style exit on EOF
 
 
 # ── validation paths (no testnet) ───────────────────────────────────────────

@@ -2,6 +2,8 @@
 
 Usage examples:
 
+    python cli.py                                  # interactive mode
+    python cli.py --help                           # show all flags
     python cli.py --symbol BTCUSDT --side BUY  --type MARKET  --quantity 0.001
     python cli.py --symbol BTCUSDT --side SELL --type LIMIT   --quantity 0.001 --price 70000
     python cli.py --symbol BTCUSDT --side BUY  --type STOP_LIMIT --quantity 0.001 --price 49000 --stop-price 49500
@@ -11,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from bot.client import (
     BinanceFuturesClient,
@@ -21,7 +23,16 @@ from bot.client import (
 from bot.logging_config import get_logger
 from bot.orders import place
 from bot.pretty import BANNER, bold, cyan, dim, green, red, yellow
-from bot.validators import ValidationError, validate_order_bundle
+from bot.validators import (
+    ValidationError,
+    _validate_twap_interval,
+    _validate_twap_slices,
+    validate_order_bundle,
+    validate_price,
+    validate_quantity,
+    validate_side,
+    validate_symbol,
+)
 
 logger = get_logger("cli")
 
@@ -224,7 +235,155 @@ def _is_success(response: dict) -> bool:
     return status in {"NEW", "FILLED", "PARTIALLY_FILLED", "ACCEPTED"}
 
 
+# ── interactive mode ─────────────────────────────────────────────────────────
+
+def prompt(
+    question: str,
+    *,
+    default: str | None = None,
+    validator: Callable[[str], object] | None = None,
+    optional: bool = False,
+) -> str | None:
+    """Prompt the user on stdin, with optional default and validator.
+
+    Re-prompts on validation failure. Returns the cleaned (validated) value
+    or ``None`` if ``optional`` and the user just hit Enter.
+    """
+    suffix = f" [{default}]" if default is not None else ""
+    while True:
+        try:
+            raw = input(f"  {question}{suffix}: ").strip()
+        except EOFError:
+            print()
+            raise KeyboardInterrupt from None
+        if not raw:
+            if optional:
+                return None
+            if default is not None:
+                raw = default
+            else:
+                print(yellow("    value required"))
+                continue
+        if validator is not None:
+            try:
+                cleaned = validator(raw)
+            except ValidationError as exc:
+                print(yellow(f"    {exc}"))
+                continue
+            return str(cleaned)
+        return raw
+
+
+def _yes_no(question: str, *, default: bool = False) -> bool:
+    """Prompt for a y/n answer. Empty Enter uses the default."""
+    suffix = " [Y/n]" if default else " [y/N]"
+    while True:
+        try:
+            raw = input(f"  {question}{suffix}: ").strip().lower()
+        except EOFError:
+            print()
+            raise KeyboardInterrupt from None
+        if not raw:
+            return default
+        if raw in ("y", "yes"):
+            return True
+        if raw in ("n", "no"):
+            return False
+        print(yellow("    please answer y or n"))
+
+
+def interactive() -> int:
+    """Walk the user through placing an order, prompt by prompt.
+
+    Triggered when the CLI is invoked with no arguments. Mirrors the
+    one-shot flag-driven flow exactly: every value is run through the
+    same validators, and the final order is placed via ``run()``.
+    """
+    print_banner()
+    print(cyan("Interactive mode. Press Ctrl-C at any prompt to cancel.\n"))
+
+    try:
+        symbol = prompt("symbol (e.g. BTCUSDT)", default="BTCUSDT", validator=validate_symbol)
+        side = prompt("side", default="BUY", validator=validate_side)
+        order_type = prompt(
+            "order type",
+            default="MARKET",
+            validator=lambda v: __import__("bot.validators", fromlist=["validate_order_type"]).validate_order_type(v),
+        )
+        order_type = str(order_type)
+
+        price: str | None = None
+        stop_price: str | None = None
+        take_profit_price: str | None = None
+        stop_loss_price: str | None = None
+        twap_slices: str | None = None
+        twap_interval: str | None = None
+
+        if order_type in ("LIMIT", "STOP_LIMIT"):
+            price = prompt("limit price", validator=lambda v: str(validate_price(v, required=True)))
+        if order_type == "STOP_LIMIT":
+            stop_price = prompt("stop (trigger) price", validator=lambda v: str(validate_price(v, required=True)))
+        if order_type == "OCO":
+            tp = prompt("take-profit price", optional=True, validator=lambda v: str(validate_price(v, required=True)))
+            sl = prompt("stop-loss price", optional=True, validator=lambda v: str(validate_price(v, required=True)))
+            if tp is None and sl is None:
+                print(red("OCO requires at least one of take-profit or stop-loss."))
+                return EXIT_VALIDATION
+            take_profit_price = tp
+            stop_loss_price = sl
+        if order_type == "TWAP":
+            twap_slices = prompt(
+                "twap-slices (2-100)",
+                default="5",
+                validator=lambda v: str(_validate_twap_slices(int(v)) if v else _validate_twap_slices(None)),
+            )
+            twap_interval = prompt(
+                "twap-interval in seconds (0.1-3600)",
+                default="5.0",
+                validator=lambda v: str(_validate_twap_interval(float(v)) if v else _validate_twap_interval(None)),
+            )
+
+        quantity = prompt("quantity", default="0.001", validator=lambda v: str(validate_quantity(v)))
+        no_ping = _yes_no("skip pre-flight ping?", default=False)
+
+        argv: list[str] = [
+            "--symbol", str(symbol),
+            "--side", str(side),
+            "--type", str(order_type),
+            "--quantity", str(quantity),
+        ]
+        if price is not None:
+            argv += ["--price", price]
+        if stop_price is not None:
+            argv += ["--stop-price", stop_price]
+        if take_profit_price is not None:
+            argv += ["--take-profit-price", take_profit_price]
+        if stop_loss_price is not None:
+            argv += ["--stop-loss-price", stop_loss_price]
+        if twap_slices is not None:
+            argv += ["--twap-slices", twap_slices, "--twap-interval", str(twap_interval)]
+        if no_ping:
+            argv += ["--no-ping"]
+
+        print()
+        print(cyan("Will run:"))
+        print(dim(f"  python cli.py {' '.join(argv)}"))
+        print()
+        if not _yes_no("Place this order?", default=False):
+            print(yellow("Cancelled."))
+            return EXIT_OK
+
+        return run(argv)
+
+    except KeyboardInterrupt:
+        print(yellow("\nCancelled."))
+        return 130
+
+
 def main() -> None:
+    # No arguments → drop into interactive mode.
+    if len(sys.argv) == 1:
+        sys.exit(interactive())
     sys.exit(run())
 
 
