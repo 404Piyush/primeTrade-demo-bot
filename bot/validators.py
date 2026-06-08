@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Final
 
 VALID_SIDES: Final[tuple[str, ...]] = ("BUY", "SELL")
-VALID_TYPES: Final[tuple[str, ...]] = ("MARKET", "LIMIT", "STOP_LIMIT")
+VALID_TYPES: Final[tuple[str, ...]] = ("MARKET", "LIMIT", "STOP_LIMIT", "OCO", "TWAP")
 VALID_TIME_IN_FORCE: Final[tuple[str, ...]] = ("GTC", "IOC", "FOK", "GTX")
 
 
@@ -99,18 +99,56 @@ def validate_order_bundle(
     side: str,
     order_type: str,
     quantity: str | float | int,
-    price: str | float | int | None,
+    price: str | float | int | None = None,
     stop_price: str | float | int | None = None,
+    stop_loss_price: str | float | int | None = None,
+    take_profit_price: str | float | int | None = None,
     time_in_force: str | None = "GTC",
+    twap_slices: int | None = None,
+    twap_interval: float | None = None,
 ) -> dict:
     """Validate the full order payload and return a normalized dict."""
     ot = validate_order_type(order_type)
+
+    price_required = ot in ("LIMIT", "STOP_LIMIT")
+    stop_required = ot == "STOP_LIMIT"
+
+    if ot == "OCO":
+        if stop_loss_price is None and take_profit_price is None:
+            raise ValidationError(
+                "OCO requires at least one of --take-profit-price or --stop-loss-price"
+            )
+
     return {
         "symbol": validate_symbol(symbol),
         "side": validate_side(side),
         "type": ot,
         "quantity": validate_quantity(quantity),
-        "price": validate_price(price, required=(ot != "MARKET")),
-        "stop_price": validate_stop_price(stop_price) if ot == "STOP_LIMIT" else None,
-        "time_in_force": validate_time_in_force(time_in_force) if ot != "MARKET" else None,
+        "price": validate_price(price, required=price_required),
+        "stop_price": validate_price(stop_price, required=stop_required) if ot == "STOP_LIMIT" else validate_price(stop_price, required=False),
+        "take_profit_price": validate_price(take_profit_price, required=False),
+        "stop_loss_price": validate_price(stop_loss_price, required=False) if ot == "OCO" else None,
+        "time_in_force": validate_time_in_force(time_in_force) if ot not in ("MARKET", "TWAP") else None,
+        "twap_slices": _validate_twap_slices(twap_slices) if ot == "TWAP" else None,
+        "twap_interval": _validate_twap_interval(twap_interval) if ot == "TWAP" else None,
     }
+
+
+def _validate_twap_slices(value: int | None) -> int:
+    if value is None:
+        return 5
+    if not isinstance(value, int) or value < 2 or value > 100:
+        raise ValidationError("twap-slices must be an integer between 2 and 100")
+    return value
+
+
+def _validate_twap_interval(value: float | None) -> float:
+    if value is None:
+        return 5.0
+    try:
+        result = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("twap-interval must be a number of seconds") from exc
+    if result < 0.1 or result > 3600:
+        raise ValidationError("twap-interval must be between 0.1 and 3600 seconds")
+    return result

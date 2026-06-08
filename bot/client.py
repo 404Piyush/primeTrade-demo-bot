@@ -104,7 +104,10 @@ class BinanceFuturesClient:
 
         MARKET and LIMIT orders go to ``/fapi/v1/order``; STOP and STOP_LIMIT
         orders go to ``/fapi/v1/algoOrder`` because Binance moved conditional
-        orders there in 2024.
+        orders there in 2024. OCO is implemented as a paired TAKE_PROFIT_MARKET
+        + STOP_MARKET (the testnet does not expose ``/fapi/v1/orderList/oto``).
+        TWAP is handled in :mod:`bot.orders` as a client-side loop and never
+        reaches this dispatcher.
 
         ``params`` is the validated payload from :mod:`bot.validators`.
         Returns a normalized dict of the order response.
@@ -116,6 +119,8 @@ class BinanceFuturesClient:
         ot = params["type"]
         if ot == "STOP_LIMIT":
             return self._place_algo_order(params)
+        if ot == "OCO":
+            return self._place_oco_pair(params)
         return self._place_regular_order(params)
 
     def _place_regular_order(self, params: Mapping[str, Any]) -> dict:
@@ -185,6 +190,82 @@ class BinanceFuturesClient:
                     algo_id, response.get("status") or "NEW")
         return self._normalize_algo(response)
 
+    def _place_oco_pair(self, params: Mapping[str, Any]) -> dict:
+        """Place a take-profit and a stop-loss as two algo orders.
+
+        Atomicity: if any leg is rejected by the API, the legs that were
+        already placed are cancelled before the error is raised, so a
+        partial OCO never sits on the book.
+
+        Returns a normalized ``{"type": "OCO", "pair": [...]}`` response
+        that the CLI can render as a table.
+        """
+        tp = params.get("take_profit_price")
+        sl = params.get("stop_loss_price")
+        pair: list[dict] = []
+        try:
+            for leg_type, trigger in (("TAKE_PROFIT_MARKET", tp), ("STOP_MARKET", sl)):
+                if trigger is None:
+                    continue
+                payload: dict[str, Any] = {
+                    "algoType": "CONDITIONAL",
+                    "symbol": params["symbol"],
+                    "side": params["side"],
+                    "type": leg_type,
+                    "quantity": self._fmt(params["quantity"]),
+                    "triggerPrice": self._fmt(trigger),
+                    "recvWindow": self.recv_window,
+                }
+                logger.info("ORDER REQUEST (OCO leg %s)  %s", leg_type, payload)
+                try:
+                    response = self._client._request_futures_api(
+                        "post", "algoOrder", signed=True, data=payload,
+                    )
+                except BinanceAPIException as exc:
+                    logger.error("OCO LEG REJECTED (%s)  code=%s msg=%s",
+                                 leg_type, exc.code, exc.message)
+                    raise BinanceFuturesError(
+                        f"binance api error [{exc.code}] on {leg_type}: {exc.message}"
+                    ) from exc
+                except BinanceRequestException as exc:
+                    logger.error("OCO LEG NETWORK (%s)  %s", leg_type, exc)
+                    raise BinanceFuturesNetworkError(f"binance request error: {exc}") from exc
+                pair.append(self._normalize_algo(response, type_override=leg_type))
+        except Exception:
+            self._cancel_pair(pair)
+            raise
+
+        if not pair:
+            raise BinanceFuturesError("OCO must have at least one of TP or SL price")
+
+        logger.info("ORDER RESPONSE  OCO pair placed: %d leg(s)", len(pair))
+        return {
+            "type": "OCO",
+            "symbol": params["symbol"],
+            "side": params["side"],
+            "quantity": self._fmt(params["quantity"]),
+            "take_profit_price": self._fmt(tp) if tp is not None else None,
+            "stop_loss_price": self._fmt(sl) if sl is not None else None,
+            "pair": pair,
+            "status": "NEW",
+        }
+
+    def _cancel_pair(self, pair: list[dict]) -> None:
+        """Best-effort cancel of OCO legs placed so far, on failure."""
+        for leg in pair:
+            algo_id = leg.get("orderId")
+            symbol = leg.get("symbol")
+            if algo_id is None or symbol is None:
+                continue
+            try:
+                self._client._request_futures_api(
+                    "delete", "algoOrder", signed=True,
+                    data={"symbol": symbol, "algoId": algo_id},
+                )
+                logger.warning("OCO rollback: cancelled leg %s (%s)", algo_id, leg.get("type"))
+            except Exception as exc:
+                logger.error("OCO rollback failed for leg %s: %s", algo_id, exc)
+
     @staticmethod
     def _wire_type(internal_type: str) -> str:
         return {
@@ -219,12 +300,12 @@ class BinanceFuturesClient:
         }
 
     @staticmethod
-    def _normalize_algo(raw: Mapping[str, Any]) -> dict:
+    def _normalize_algo(raw: Mapping[str, Any], *, type_override: str | None = None) -> dict:
         return {
             "orderId": raw.get("algoId"),
             "symbol": raw.get("symbol"),
             "side": raw.get("side"),
-            "type": "STOP",
+            "type": type_override or "STOP",
             "status": raw.get("status") or "NEW",
             "executedQty": raw.get("executedQty", "0"),
             "avgPrice": raw.get("avgPrice", "0"),

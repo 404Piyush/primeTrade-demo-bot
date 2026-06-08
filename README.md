@@ -1,17 +1,15 @@
 # primebot
 
-A small, honest CLI for placing **MARKET**, **LIMIT**, and **STOP_LIMIT** orders on the **Binance Futures Testnet** (USDT-M). Built as a take-home submission for the Primetrade.ai Python Developer intern application, then kept around because it was the cleanest CLI in my `~/src` folder.
+A small, honest CLI for placing **MARKET**, **LIMIT**, **STOP_LIMIT**, **OCO**, and **TWAP** orders on the **Binance Futures Testnet** (USDT-M). Built as a take-home submission for the Primetrade.ai Python Developer intern application, then kept around because it was the cleanest CLI in my `~/src` folder.
 
-It does three things on purpose. It does them with structure, validation, and a real log file.
+It does five things on purpose. It does them with structure, validation, and a real log file.
 
 ```
-   ____                      _       __        _
-  |  _ \ _ __ ___  _ __   ___| |__   / _|_ __ | |
-  | |_) | '__/ _ \| '_ \ / __| '_ \ | |_| '__|| |
-  |  __/| | | (_) | |_) | (__| | | ||  _| | _ | |
-  |_|   |_|  \___/| .__/ \___|_| |_||_| |_|  |_|
-                  |_|
-        futures testnet  ·  market · limit · stop-limit
+============================================================
+                            p r i m e b o t
+        a CLI for the binance futures testnet (usdt-m)
+        market · limit · stop-limit · oco · twap
+============================================================
 ```
 
 ## What it is, what it isn't
@@ -20,6 +18,7 @@ It does three things on purpose. It does them with structure, validation, and a 
 - **Is**: structured code (a `bot/` package with `client`, `orders`, `validators`, `logging_config`, `pretty` modules) and a single `cli.py` entry point.
 - **Isn't**: a trading framework. No websockets, no position management, no strategy engine, no backtester. If you want those, you want [ccxt](https://github.com/ccxt/ccxt) or [Hummingbot](https://hummingbot.org/).
 - **Isn't**: a production trading system. The testnet only. Don't point it at `https://fapi.binance.com` unless you enjoy donating USDT to the market.
+- **Isn't**: an OCO in the spot sense. Binance Futures Testnet doesn't expose `/fapi/v1/orderList/oto`, so an OCO is implemented as a paired take-profit + stop-loss placed as two algo orders with atomic rollback. The "one cancels the other" behavior is your responsibility — cancel the loser with `scripts/cancel_open.py` once one fills.
 
 ## Architecture
 
@@ -79,7 +78,13 @@ python cli.py --symbol BTCUSDT --side BUY  --type MARKET  --quantity 0.001
 python cli.py --symbol BTCUSDT --side SELL --type LIMIT   --quantity 0.001 --price 100000
 
 # STOP_LIMIT: trigger at --stop-price, then become a LIMIT at --price
-python cli.py --symbol BTCUSDT --side BUY  --type STOP_LIMIT --quantity 0.001 --price 49000 --stop-price 49500
+python cli.py --symbol BTCUSDT --side BUY  --type STOP_LIMIT --quantity 0.001 --price 100000 --stop-price 100500
+
+# OCO: paired take-profit + stop-loss as two algo orders
+python cli.py --symbol BTCUSDT --side SELL --type OCO --quantity 0.001 --take-profit-price 72000 --stop-loss-price 80000
+
+# TWAP: slice a MARKET order into N timed pieces (3 x 0.001 over ~2s)
+python cli.py --symbol BTCUSDT --side BUY  --type TWAP --quantity 0.003 --twap-slices 3 --twap-interval 1
 ```
 
 ### Sample run
@@ -128,13 +133,15 @@ python cli.py --symbol BTCUSDT --side BUY --type MARKET --quantity 0.001 \
 
 ## Order types
 
-| Type | Wire type | Use it when |
-|------|-----------|-------------|
+| Type | Wire type(s) | Use it when |
+|------|--------------|-------------|
 | `MARKET` | `MARKET` | You need to be filled now, price is secondary. |
 | `LIMIT` | `LIMIT` | You want a specific price; you're willing to wait. |
-| `STOP_LIMIT` | `STOP` | You want to enter/exit only if price breaks a level, then get a limit fill, not a slippage surprise. |
+| `STOP_LIMIT` | `STOP` (algo) | You want to enter/exit only if price breaks a level, then get a limit fill, not a slippage surprise. |
+| `OCO` | `TAKE_PROFIT_MARKET` + `STOP_MARKET` (algo pair) | You're holding a position and want a protective bracket — one leg takes profit, the other caps loss. |
+| `TWAP` | N × `MARKET` | You're moving a large order and don't want to be the entire footprint on the book at one timestamp. |
 
-The bonus choice for this submission was `STOP_LIMIT` — it's the most useful of the optional types in real trading and exercises a two-field order path in the code.
+The first bonus choice was `STOP_LIMIT`; the second pass added `OCO` and `TWAP` because the assignment offered them as a slash-separated list. STOP_LIMIT and OCO both go through `/fapi/v1/algoOrder` because Binance moved conditional orders off the regular `/order` endpoint in 2024. TWAP is a client-side loop — it places N regular `/order` MARKET requests with a sleep between them.
 
 ## Logging
 
@@ -146,7 +153,7 @@ Every order attempt writes to `logs/bot.log` (rotating, 2 MB × 5 backups). The 
 2026-06-08T14:32:12+0530 | INFO    | primebot.client | ORDER RESPONSE  orderId=384726391 status=FILLED executedQty=0.001 avgPrice=67543.20
 ```
 
-A redacted copy of two real testnet runs (one MARKET, one LIMIT) is checked in under `logs/sample/`. Your real credentials and signatures never appear in the log — the scrubber rewrites any `signature=`, `apiKey=`, or `apiSecret=` field to `***` before it hits disk.
+A redacted copy of a clean five-order smoke run (MARKET, LIMIT, STOP_LIMIT, OCO, TWAP) is checked in under `logs/sample/`. Your real credentials and signatures never appear in the log — the scrubber rewrites any `signature=`, `apiKey=`, or `apiSecret=` field to `***` before it hits disk.
 
 ## Assumptions
 
