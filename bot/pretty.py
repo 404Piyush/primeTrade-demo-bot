@@ -10,6 +10,12 @@ from __future__ import annotations
 import os
 import sys
 
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except (AttributeError, OSError):
+    pass
+
 from colorama import Fore, Style, init as _colorama_init
 
 _FORCE_COLOR = os.getenv("PRIMEBOT_FORCE_COLOR", "").lower() in ("1", "true", "yes")

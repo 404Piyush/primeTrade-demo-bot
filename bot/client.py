@@ -11,6 +11,7 @@ A thin layer over :mod:`binance.client` that:
 from __future__ import annotations
 
 import os
+import time
 from decimal import Decimal
 from typing import Any, Mapping
 
@@ -57,7 +58,32 @@ class BinanceFuturesClient:
         self.recv_window = recv_window
         self._client = Client(self.api_key, self.api_secret, testnet=True)
         self._client.FUTURES_URL = TESTNET_FUTURES_BASE_URL
-        logger.info("Initialized Binance Futures Testnet client (recv_window=%dms)", recv_window)
+        self._clock_offset_ms = self._compute_clock_offset()
+        self._client.timestamp_offset = self._clock_offset_ms
+        logger.info(
+            "Initialized Binance Futures Testnet client (recv_window=%dms, clock_offset=%dms)",
+            recv_window, self._clock_offset_ms,
+        )
+
+    def _compute_clock_offset(self) -> int:
+        """Average the round-trip time to the server and apply the offset.
+
+        python-binance signs requests with ``time.time() * 1000 + timestamp_offset``,
+        so we measure the local-vs-server skew and feed it back in.
+        """
+        offsets: list[int] = []
+        for _ in range(3):
+            local_before = int(time.time() * 1000)
+            try:
+                server_time_ms = self._client.get_server_time()["serverTime"]
+            except (BinanceAPIException, BinanceRequestException) as exc:
+                logger.warning("Could not fetch server time for offset: %s", exc)
+                return 0
+            local_after = int(time.time() * 1000)
+            rtt = local_after - local_before
+            estimated_local_at_request = local_before + rtt // 2
+            offsets.append(server_time_ms - estimated_local_at_request)
+        return sum(offsets) // len(offsets)
 
     def ping(self) -> bool:
         """Return True if the testnet is reachable and the clock is sane."""
@@ -74,7 +100,11 @@ class BinanceFuturesClient:
         return True
 
     def place_order(self, params: Mapping[str, Any]) -> dict:
-        """Submit an order to ``/fapi/v1/order``.
+        """Submit an order to the appropriate Binance Futures Testnet endpoint.
+
+        MARKET and LIMIT orders go to ``/fapi/v1/order``; STOP and STOP_LIMIT
+        orders go to ``/fapi/v1/algoOrder`` because Binance moved conditional
+        orders there in 2024.
 
         ``params`` is the validated payload from :mod:`bot.validators`.
         Returns a normalized dict of the order response.
@@ -83,6 +113,12 @@ class BinanceFuturesClient:
             BinanceFuturesError: API rejected the order.
             BinanceFuturesNetworkError: transport failure.
         """
+        ot = params["type"]
+        if ot == "STOP_LIMIT":
+            return self._place_algo_order(params)
+        return self._place_regular_order(params)
+
+    def _place_regular_order(self, params: Mapping[str, Any]) -> dict:
         payload: dict[str, Any] = {
             "symbol": params["symbol"],
             "side": params["side"],
@@ -91,14 +127,11 @@ class BinanceFuturesClient:
         }
         if params.get("price") is not None:
             payload["price"] = self._fmt(params["price"])
-        if params.get("stop_price") is not None:
-            payload["stopPrice"] = self._fmt(params["stop_price"])
         if params.get("time_in_force") is not None:
             payload["timeInForce"] = params["time_in_force"]
         payload["recvWindow"] = self.recv_window
-        payload["timestamp"] = self._client.get_server_time()["serverTime"]
 
-        logger.info("ORDER REQUEST  %s", {k: v for k, v in payload.items() if k != "timestamp"})
+        logger.info("ORDER REQUEST  %s", payload)
 
         try:
             response = self._client.futures_create_order(**payload)
@@ -118,6 +151,39 @@ class BinanceFuturesClient:
                     response.get("executedQty"),
                     response.get("avgPrice"))
         return self._normalize(response)
+
+    def _place_algo_order(self, params: Mapping[str, Any]) -> dict:
+        payload: dict[str, Any] = {
+            "algoType": "CONDITIONAL",
+            "symbol": params["symbol"],
+            "side": params["side"],
+            "type": "STOP",
+            "quantity": self._fmt(params["quantity"]),
+            "price": self._fmt(params["price"]),
+            "triggerPrice": self._fmt(params["stop_price"]),
+            "timeInForce": params.get("time_in_force") or "GTC",
+            "recvWindow": self.recv_window,
+        }
+        logger.info("ORDER REQUEST  %s", payload)
+
+        try:
+            response = self._client._request_futures_api(
+                "post", "algoOrder", signed=True, data=payload,
+            )
+        except BinanceAPIException as exc:
+            logger.error("ORDER REJECTED  code=%s msg=%s", exc.code, exc.message)
+            raise BinanceFuturesError(f"binance api error [{exc.code}]: {exc.message}") from exc
+        except BinanceRequestException as exc:
+            logger.error("ORDER NETWORK   %s", exc)
+            raise BinanceFuturesNetworkError(f"binance request error: {exc}") from exc
+        except Exception as exc:
+            logger.error("ORDER UNEXPECTED %s", exc, exc_info=True)
+            raise BinanceFuturesNetworkError(f"unexpected error: {exc}") from exc
+
+        algo_id = response.get("algoId") or response.get("orderId")
+        logger.info("ORDER RESPONSE  algoId=%s status=%s",
+                    algo_id, response.get("status") or "NEW")
+        return self._normalize_algo(response)
 
     @staticmethod
     def _wire_type(internal_type: str) -> str:
@@ -149,5 +215,23 @@ class BinanceFuturesClient:
             "origQty": raw.get("origQty"),
             "cumQuote": raw.get("cumQuote"),
             "updateTime": raw.get("updateTime"),
+            "raw": dict(raw),
+        }
+
+    @staticmethod
+    def _normalize_algo(raw: Mapping[str, Any]) -> dict:
+        return {
+            "orderId": raw.get("algoId"),
+            "symbol": raw.get("symbol"),
+            "side": raw.get("side"),
+            "type": "STOP",
+            "status": raw.get("status") or "NEW",
+            "executedQty": raw.get("executedQty", "0"),
+            "avgPrice": raw.get("avgPrice", "0"),
+            "price": raw.get("price"),
+            "stopPrice": raw.get("triggerPrice"),
+            "timeInForce": raw.get("timeInForce"),
+            "origQty": raw.get("quantity"),
+            "updateTime": raw.get("updateTime") or raw.get("activateTime"),
             "raw": dict(raw),
         }

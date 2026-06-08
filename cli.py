@@ -20,7 +20,7 @@ from bot.client import (
 )
 from bot.logging_config import get_logger
 from bot.orders import place
-from bot.pretty import BANNER, cyan, dim, green, red, yellow
+from bot.pretty import BANNER, bold, cyan, dim, green, red, yellow
 from bot.validators import ValidationError, validate_order_bundle
 
 logger = get_logger("cli")
@@ -85,6 +85,13 @@ def print_request_summary(order: dict) -> None:
     print(cyan("─" * 60))
 
 
+def _has_value(value) -> bool:
+    try:
+        return value is not None and str(value) not in ("", "0", "0.0", "0.00", "0.000", "0.0000", "0.00000")
+    except Exception:
+        return False
+
+
 def print_response(response: dict, *, success: bool) -> None:
     label = green("ORDER ACCEPTED") if success else red("ORDER FAILED")
     print(label)
@@ -92,9 +99,9 @@ def print_response(response: dict, *, success: bool) -> None:
     print(f"  status      : {response.get('status')}")
     print(f"  executedQty : {response.get('executedQty')}")
     print(f"  avgPrice    : {response.get('avgPrice')}")
-    if response.get("price"):
+    if _has_value(response.get("price")):
         print(f"  limitPrice  : {response.get('price')}")
-    if response.get("stopPrice"):
+    if _has_value(response.get("stopPrice")):
         print(f"  stopPrice   : {response.get('stopPrice')}")
     print(cyan("─" * 60))
 

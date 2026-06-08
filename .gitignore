@@ -38,6 +38,7 @@ htmlcov/
 logs/*
 *.log
 !logs/.gitkeep
+!logs/sample/
 
 # ── IDEs & editors ────────────────────────────────────────────────────────────
 .idea/
